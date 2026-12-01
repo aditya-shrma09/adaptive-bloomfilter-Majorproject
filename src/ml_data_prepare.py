@@ -45,7 +45,7 @@ ml_df["current_count"] = hourly
 ml_df["previous_hour_count"] = hourly.shift(1)
 ml_df["previous_2_hour_count"] = hourly.shift(2)
 ml_df["previous_24_hour_count"] = hourly.shift(24)
-ml_df["previous_168_hour_count"] = hourly.shift(168)
+#ml_df["previous_168_hour_count"] = hourly.shift(168)
 
 ml_df["avg_last_6_hours"] = (
     hourly.rolling(6).mean()
