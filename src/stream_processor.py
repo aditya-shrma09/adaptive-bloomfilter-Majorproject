@@ -2,11 +2,15 @@
 from stream_generator import generate_stream
 from feature_builder import build_features
 from predict import predict_traffic
+from database_manager import initialize_database, save_hour_record
 
 import pandas as pd
 
 
-def process_stream(delay=0, limit=50000):
+def process_stream(delay=0, limit=20000,start=0):
+
+    # Initialize SQLite database and table
+    initialize_database()
 
     # Remember visitors across the entire dataset
     seen_visitors = set()
@@ -28,6 +32,7 @@ def process_stream(delay=0, limit=50000):
     # Called whenever an hour is completed
     def complete_hour(hour, count):
 
+        # Add completed hourly count to history
         hourly_history.append(count)
 
         print(
@@ -35,8 +40,11 @@ def process_stream(delay=0, limit=50000):
             f"Unique visitors: {count}"
         )
 
-        # Generate features after collecting 24 completed hours
+        # Generate ML features
         features = build_features(hour, hourly_history)
+
+        # Default: no prediction until enough history is available
+        result = None
 
         if features is not None:
 
@@ -62,6 +70,7 @@ def process_stream(delay=0, limit=50000):
             print("\nPrediction probabilities:")
 
             for class_name, probability in result["probabilities"].items():
+
                 print(
                     f"{class_name}: "
                     f"{probability * 100:.2f}%"
@@ -69,8 +78,19 @@ def process_stream(delay=0, limit=50000):
 
             print("-" * 40)
 
+        # Save completed hour, features and prediction
+        save_hour_record(
+            hour,
+            count,
+            features,
+            result
+        )
+
+        print("Database: Hourly record saved.")
+
     try:
 
+        # Consume events from stream generator
         for event in generate_stream(delay=delay, limit=limit):
 
             total_events += 1
@@ -78,7 +98,7 @@ def process_stream(delay=0, limit=50000):
             visitor_id = event["visitorid"]
             timestamp = event["timestamp"]
 
-            # Convert timestamp into UTC datetime
+            # Convert Unix timestamp into UTC datetime
             event_time = pd.to_datetime(
                 timestamp,
                 unit="ms",
@@ -89,9 +109,10 @@ def process_stream(delay=0, limit=50000):
 
             # Initialize the first hour
             if current_hour is None:
+
                 current_hour = event_hour
 
-            # Detect a new hour
+            # Detect transition to a new hour
             elif event_hour > current_hour:
 
                 # Complete the previous hour
@@ -100,7 +121,7 @@ def process_stream(delay=0, limit=50000):
                     current_hour_count
                 )
 
-                # Fill any missing hours with zero
+                # Fill missing hours with zero
                 next_hour = current_hour + pd.Timedelta(hours=1)
 
                 while next_hour < event_hour:
@@ -122,9 +143,10 @@ def process_stream(delay=0, limit=50000):
                 current_hour_count += 1
 
     except KeyboardInterrupt:
+
         print("\nStream manually stopped.")
 
-    # Do not generate features for the final hour:
+    # Do not save or predict the final hour:
     # it may be incomplete because the stream has ended.
 
     print("\nPROCESSING SUMMARY")
@@ -139,4 +161,9 @@ def process_stream(delay=0, limit=50000):
 
 
 if __name__ == "__main__":
-    process_stream(delay=0, limit=50000)
+
+    process_stream(
+        delay=0.001,
+        limit=20000,
+        start=0
+    )
