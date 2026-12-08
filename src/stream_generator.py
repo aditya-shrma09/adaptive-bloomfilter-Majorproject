@@ -20,42 +20,49 @@ DATA_PATH = BASE_DIR / "data" / "raw" / "events.csv"
 # 2. STREAM GENERATOR
 # ------------------------------------------
 
-def generate_stream(delay=0, limit=None):
+
+def generate_stream(delay=0, limit=None, start=0):
 
     print("\nLOADING RETAILROCKET DATA")
     print("-" * 45)
 
-    # Load only the columns needed for visitor processing
     df = pd.read_csv(
         DATA_PATH,
         usecols=["timestamp", "visitorid"]
     )
 
-    # Remove incomplete records
-    df = df.dropna(
-        subset=["timestamp", "visitorid"]
-    )
-
-    # Ensure timestamp is numeric
+    df = df.dropna(subset=["timestamp", "visitorid"])
     df["timestamp"] = pd.to_numeric(
         df["timestamp"],
         errors="coerce"
     )
-
     df = df.dropna(subset=["timestamp"])
 
-    # Sort events chronologically
-    df = df.sort_values(
-        "timestamp",
-        kind="mergesort"
-    )
+    # Preserve chronological ordering
+    df = df.sort_values("timestamp", kind="mergesort")
 
-    print("Total events loaded:", len(df))
+    total_events = len(df)
+
+    print("Total events loaded:", total_events)
+
+    # Validate starting position
+    if start < 0 or start >= total_events:
+        raise ValueError(
+            f"Start must be between 0 and {total_events - 1}"
+        )
+
+    # Select events from requested starting position
+    df = df.iloc[start:]
+
+    if limit is not None:
+        df = df.iloc[:limit]
+
+    print("Starting from event:", start)
+    print("Events selected:", len(df))
     print("Starting stream...\n")
 
     emitted = 0
 
-    # Emit events one by one
     for row in df.itertuples(index=False):
 
         timestamp = int(row.timestamp)
@@ -71,22 +78,15 @@ def generate_stream(delay=0, limit=None):
             "visitorid": visitorid
         }
 
-        # Yield one event to the consumer
         yield event
 
         emitted += 1
 
-        # Optional playback delay
         if delay > 0:
             time.sleep(delay)
 
-        # Stop after requested number of events
-        if limit is not None and emitted >= limit:
-            break
-
     print("\nSTREAM GENERATION FINISHED")
     print("Total events emitted:", emitted)
-
 
 
 # ------------------------------------------
@@ -120,7 +120,8 @@ if __name__ == "__main__":
     try:
         for event in generate_stream(
             delay=args.delay,
-            limit=limit
+            limit=limit,
+            start=args.start
         ):
             print(json.dumps(event))
 
