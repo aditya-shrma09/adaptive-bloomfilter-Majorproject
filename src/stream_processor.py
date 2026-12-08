@@ -1,0 +1,142 @@
+
+from stream_generator import generate_stream
+from feature_builder import build_features
+from predict import predict_traffic
+
+import pandas as pd
+
+
+def process_stream(delay=0, limit=50000):
+
+    # Remember visitors across the entire dataset
+    seen_visitors = set()
+
+    # Store consecutive hourly unique visitor counts
+    hourly_history = []
+
+    # Overall statistics
+    total_events = 0
+    total_unique_visitors = 0
+
+    # Current hour
+    current_hour = None
+    current_hour_count = 0
+
+    print("\nSTREAM PROCESSOR STARTED")
+    print("-" * 50)
+
+    # Called whenever an hour is completed
+    def complete_hour(hour, count):
+
+        hourly_history.append(count)
+
+        print(
+            f"\nHour: {hour} | "
+            f"Unique visitors: {count}"
+        )
+
+        # Generate features after collecting 24 completed hours
+        features = build_features(hour, hourly_history)
+
+        if features is not None:
+
+            print("\nGENERATED FEATURES")
+            print("-" * 40)
+
+            for name, value in features.items():
+                print(f"{name}: {value}")
+
+            print("-" * 40)
+
+            # Predict traffic for the next hour
+            result = predict_traffic(features)
+
+            next_hour = hour + pd.Timedelta(hours=1)
+
+            print("\nTRAFFIC PREDICTION")
+            print("-" * 40)
+
+            print("Prediction for:", next_hour)
+            print("Predicted traffic:", result["predicted_class"])
+
+            print("\nPrediction probabilities:")
+
+            for class_name, probability in result["probabilities"].items():
+                print(
+                    f"{class_name}: "
+                    f"{probability * 100:.2f}%"
+                )
+
+            print("-" * 40)
+
+    try:
+
+        for event in generate_stream(delay=delay, limit=limit):
+
+            total_events += 1
+
+            visitor_id = event["visitorid"]
+            timestamp = event["timestamp"]
+
+            # Convert timestamp into UTC datetime
+            event_time = pd.to_datetime(
+                timestamp,
+                unit="ms",
+                utc=True
+            )
+
+            event_hour = event_time.floor("h")
+
+            # Initialize the first hour
+            if current_hour is None:
+                current_hour = event_hour
+
+            # Detect a new hour
+            elif event_hour > current_hour:
+
+                # Complete the previous hour
+                complete_hour(
+                    current_hour,
+                    current_hour_count
+                )
+
+                # Fill any missing hours with zero
+                next_hour = current_hour + pd.Timedelta(hours=1)
+
+                while next_hour < event_hour:
+
+                    complete_hour(next_hour, 0)
+
+                    next_hour += pd.Timedelta(hours=1)
+
+                # Start counting the new hour
+                current_hour = event_hour
+                current_hour_count = 0
+
+            # Count only globally new visitors
+            if visitor_id not in seen_visitors:
+
+                seen_visitors.add(visitor_id)
+
+                total_unique_visitors += 1
+                current_hour_count += 1
+
+    except KeyboardInterrupt:
+        print("\nStream manually stopped.")
+
+    # Do not generate features for the final hour:
+    # it may be incomplete because the stream has ended.
+
+    print("\nPROCESSING SUMMARY")
+    print("-" * 50)
+
+    print("Total events received:", total_events)
+    print("Total unique visitors:", total_unique_visitors)
+    print("Duplicate events:", total_events - total_unique_visitors)
+    print("Completed hours stored:", len(hourly_history))
+
+    print("-" * 50)
+
+
+if __name__ == "__main__":
+    process_stream(delay=0, limit=50000)
