@@ -109,9 +109,15 @@ if __name__ == "__main__":
     parser.add_argument(
         "--limit",
         type=int,
-        default=20,
+        default=20000,
         help="Maximum events to emit. Use 0 for all events."
     )
+    parser.add_argument(
+    "--start",
+    type=int,
+    default=0,
+    help="Starting event position"
+)
 
     args = parser.parse_args()
 
@@ -123,7 +129,7 @@ if __name__ == "__main__":
             limit=limit,
             start=args.start
         ):
-            print(json.dumps(event))
+            print(json.dumps(event),flush=True)
 
     except KeyboardInterrupt:
-        print("\nStream manually stopped by user.")
+        print("\nStream manually stopped by user.",flush=True)
